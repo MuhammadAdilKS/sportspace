@@ -1,8 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
 import { VENUES, INITIAL_BOOKINGS, Venue, Booking } from "@/lib/mockData";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://vqikjvjkvpaqxxchjkqn.supabase.co";
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "sb_publishable_hSPDIw7wgmFsib7LZrT2Zg__h9GM0po";
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
