@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createBookingInDb, supabase } from "@/lib/supabase";
+import { supabase } from "@/lib/supabase";
 import { Booking } from "@/lib/mockData";
 
 export default function PaymentScreen() {
@@ -14,59 +14,69 @@ export default function PaymentScreen() {
 
   const handlePay = async () => {
     setProcessing(true);
+
     const randomNum = Math.floor(10000 + Math.random() * 90000);
-    const newBookingId = `SS-2026-${randomNum}`;
-    const qrPasscode = Math.floor(1000 + Math.random() * 9000).toString();
+    const bookingId = `SS-2026-${randomNum}`;
+    const passcode = Math.floor(1000 + Math.random() * 9000).toString();
 
-    let leadName = "Guest Player";
-    let leadPhone = "+91 98765 43210";
-    let leadEmail = "guest@sportspace.com";
-
-    if (typeof window !== "undefined") {
-      leadName = localStorage.getItem("sportspace_lead_name") || leadName;
-      leadPhone = localStorage.getItem("sportspace_lead_phone") || leadPhone;
-      leadEmail = localStorage.getItem("sportspace_lead_email") || leadEmail;
-    }
-
-    const newBooking: Booking = {
-      id: newBookingId,
-      venueId: "greenfield-arena",
-      venueName: "Greenfield Arena & Turf",
+    const { error } = await supabase.from("bookings").insert({
+      id: bookingId,
+      venue_id: "greenfield-arena",
+      venue_name: "Greenfield Arena & Turf",
       pitch: "Pitch A • 7-a-side Synthetic Grass",
       sport: "7-a-side Football",
       date: "Fri, 23 Oct 2026",
-      timeSlot: "07:00 PM - 09:00 PM",
-      durationHours: 2,
+      time_slot: "07:00 PM - 09:00 PM",
+      duration_hours: 2,
       address: "Near Alva's Campus, Moodbidri, Mangalore",
-      totalAmount: 1608,
+      total_amount: 1608,
       status: "upcoming",
-      statusBadge: "Confirmed • In 2 Days",
-      paymentMethod: activeMethod === "upi" ? `UPI (${upiId})` : activeMethod.toUpperCase(),
-      qrPasscode,
-      image: "https://lh3.googleusercontent.com/aida-public/AB6AXuDXQiEwNd77VqW74_L_utRwQD5xQEfD3mcuzX__DAvSNYejA0Et3iRs4JzH_4g0pPp2fiHcx92MWXPJTgoOvG0iuc9JYZU7mgD-pXjgE6TJitlmKdSN_zUn71ABbrEve5U8H4YLuGipwY2rrRlZO0sr_y-snm8K5i0gtg0PCW5hjHJHb-XmobqeaGudZQGOlFxgN5FO1KDWD4nE045y0-Gxx5t79QU_tPgL-YXW7-TEzzSfueSU2q5B",
-      leadPlayerName: leadName,
-      phone: leadPhone,
-      email: leadEmail,
+      status_badge: "Confirmed • Upcoming",
+      payment_method: activeMethod === "upi" ? `UPI (${upiId})` : activeMethod.toUpperCase(),
+      qr_passcode: passcode,
+      image:
+        "https://lh3.googleusercontent.com/aida-public/AB6AXuC6VewcbJl_Lmk33VydVwJvn-r5lKiDCUxAtb7s62BNFud6sM01ihX-vTC1fSMlm1AKvL85ryS-WtLIolzseSojxEPjweWC5zRLfDrxTBtX3qBNYM_hYdi8HQNNhbToNCy2wvLG5QcEtI5a120-ZPCkAby3ayanN9Xff4SksKnUSwxIVa2ROescRJbOy_htjRjrwOkLO_yMgSasxCkJHMxWhFaMGJjyn-UPXRnV4ACehHAoAbCmdxvN",
+      lead_player_name: "Adil",
+      phone: "+91 98765 43210",
+      email: "adilksmuhammad@gmail.com",
       notes: "Locker & Bibs included",
-    };
+    });
 
-    try {
-      // Get auth user id if logged in
-      const { data: authData } = await supabase.auth.getUser();
-      await createBookingInDb(newBooking, authData?.user?.id || null);
-
-      if (typeof window !== "undefined") {
-        const stored = localStorage.getItem("sportspace_user_bookings");
-        const existingList: Booking[] = stored ? JSON.parse(stored) : [];
-        localStorage.setItem("sportspace_user_bookings", JSON.stringify([newBooking, ...existingList]));
-      }
-    } catch (err) {
-      console.warn("Booking creation note:", err);
+    if (error) {
+      alert("Booking Error: " + error.message);
+      setProcessing(false);
+      return;
     }
 
-    setTimeout(() => {
-      router.push(`/booking/confirmed/${newBookingId}`);
-    }, 1000);
+    if (typeof window !== "undefined") {
+      const newBooking: Booking = {
+        id: bookingId,
+        venueId: "greenfield-arena",
+        venueName: "Greenfield Arena & Turf",
+        pitch: "Pitch A • 7-a-side Synthetic Grass",
+        sport: "7-a-side Football",
+        date: "Fri, 23 Oct 2026",
+        timeSlot: "07:00 PM - 09:00 PM",
+        durationHours: 2,
+        address: "Near Alva's Campus, Moodbidri, Mangalore",
+        totalAmount: 1608,
+        status: "upcoming",
+        statusBadge: "Confirmed • Upcoming",
+        paymentMethod: activeMethod === "upi" ? `UPI (${upiId})` : activeMethod.toUpperCase(),
+        qrPasscode: passcode,
+        image:
+          "https://lh3.googleusercontent.com/aida-public/AB6AXuC6VewcbJl_Lmk33VydVwJvn-r5lKiDCUxAtb7s62BNFud6sM01ihX-vTC1fSMlm1AKvL85ryS-WtLIolzseSojxEPjweWC5zRLfDrxTBtX3qBNYM_hYdi8HQNNhbToNCy2wvLG5QcEtI5a120-ZPCkAby3ayanN9Xff4SksKnUSwxIVa2ROescRJbOy_htjRjrwOkLO_yMgSasxCkJHMxWhFaMGJjyn-UPXRnV4ACehHAoAbCmdxvN",
+        leadPlayerName: "Adil",
+        phone: "+91 98765 43210",
+        email: "adilksmuhammad@gmail.com",
+        notes: "Locker & Bibs included",
+      };
+      const stored = localStorage.getItem("sportspace_user_bookings");
+      const existingList: Booking[] = stored ? JSON.parse(stored) : [];
+      localStorage.setItem("sportspace_user_bookings", JSON.stringify([newBooking, ...existingList]));
+    }
+
+    router.push(`/booking/confirmed/${bookingId}`);
   };
 
   return (
