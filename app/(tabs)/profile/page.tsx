@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { USER_AVATAR } from "@/lib/mockData";
-import { formatIndianPhone, normalizePhoneDigits, PlayerAccount } from "@/lib/supabase";
+import { formatIndianPhone, normalizePhoneDigits, PlayerAccount, updatePlayerProfileInDb } from "@/lib/supabase";
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -13,6 +13,7 @@ export default function ProfilePage() {
   const [userName, setUserName] = useState("Guest Player");
   const [userPhone, setUserPhone] = useState("+91 98765 43210");
   const [userEmail, setUserEmail] = useState("guest@sportspace.com");
+  const [previousPhone, setPreviousPhone] = useState("+91 98765 43210");
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -21,14 +22,17 @@ export default function ProfilePage() {
         const savedPhone = localStorage.getItem("sportspace_user_phone");
         const savedName = localStorage.getItem("sportspace_user_name");
         const savedEmail = localStorage.getItem("sportspace_user_email");
-        if (savedPhone) setUserPhone(savedPhone);
+        if (savedPhone) {
+          setUserPhone(savedPhone);
+          setPreviousPhone(savedPhone);
+        }
         if (savedName) setUserName(savedName);
         if (savedEmail) setUserEmail(savedEmail);
       }
     }
   }, []);
 
-  const handleSaveProfile = () => {
+  const handleSaveProfile = async () => {
     setIsEditing(false);
     if (typeof window !== "undefined") {
       const formattedPhone = formatIndianPhone(userPhone);
@@ -40,7 +44,7 @@ export default function ProfilePage() {
       try {
         const raw = localStorage.getItem("sportspace_registered_users");
         const list: PlayerAccount[] = raw ? JSON.parse(raw) : [];
-        const norm = normalizePhoneDigits(formattedPhone);
+        const norm = normalizePhoneDigits(previousPhone);
         const updated = list.map((u) =>
           normalizePhoneDigits(u.phone) === norm
             ? { ...u, fullName: userName.trim(), phone: formattedPhone, email: userEmail.trim() }
@@ -48,6 +52,13 @@ export default function ProfilePage() {
         );
         localStorage.setItem("sportspace_registered_users", JSON.stringify(updated));
       } catch {}
+
+      await updatePlayerProfileInDb(previousPhone, {
+        fullName: userName,
+        phone: formattedPhone,
+        email: userEmail,
+      });
+      setPreviousPhone(formattedPhone);
     }
   };
 

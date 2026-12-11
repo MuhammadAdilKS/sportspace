@@ -242,10 +242,27 @@ export function normalizePhoneDigits(phone: string): string {
   return digits.length > 10 ? digits.slice(-10) : digits;
 }
 
+export function normalizeName(name: string): string {
+  return name.trim().replace(/\s+/g, " ");
+}
+
 export function formatIndianPhone(phone: string): string {
   const tenDigits = normalizePhoneDigits(phone);
   if (tenDigits.length !== 10) return phone.trim();
   return `+91 ${tenDigits.slice(0, 5)} ${tenDigits.slice(5)}`;
+}
+
+function getPhoneVariants(tenDigits: string): string[] {
+  return [formatIndianPhone(tenDigits), tenDigits, `+91${tenDigits}`];
+}
+
+function isMissingPlayersTableError(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  return (
+    err.code === "PGRST205" ||
+    Boolean(err.message && err.message.includes("public.players")) ||
+    Boolean(err.message && err.message.includes("schema cache"))
+  );
 }
 
 function getLocalRegisteredUsers(): PlayerAccount[] {
@@ -279,7 +296,7 @@ export function persistActiveSession(player: PlayerAccount) {
 export async function registerPlayer(
   input: PlayerAccount
 ): Promise<{ success: boolean; player?: PlayerAccount; error?: string; alreadyExists?: boolean }> {
-  const cleanName = input.fullName.trim();
+  const cleanName = normalizeName(input.fullName);
   const tenDigits = normalizePhoneDigits(input.phone);
 
   if (cleanName.length < 2) {
@@ -290,6 +307,7 @@ export async function registerPlayer(
   }
 
   const formattedPhone = formatIndianPhone(tenDigits);
+  const phoneVariants = getPhoneVariants(tenDigits);
   const player: PlayerAccount = {
     fullName: cleanName,
     phone: formattedPhone,
@@ -298,26 +316,30 @@ export async function registerPlayer(
     city: input.city.trim() || "Mangaluru, Karnataka",
   };
 
-  // Check if phone already exists in local storage
-  const localUsers = getLocalRegisteredUsers();
-  const localMatch = localUsers.find((u) => normalizePhoneDigits(u.phone) === tenDigits);
-  if (localMatch) {
-    return {
-      success: false,
-      alreadyExists: true,
-      error: "This mobile number is already registered. Please log in with your name and phone number.",
-    };
-  }
-
-  // Try checking & inserting in Supabase `players` table (gracefully skip if table isn't created yet)
+  // 1. Check & insert in Supabase `players` table so the account persists across devices/sessions
   try {
-    const { data: existingRemote } = await supabase
+    const { data: existingRemote, error: selectError } = await supabase
       .from("players")
-      .select("id, phone")
-      .eq("phone", formattedPhone)
-      .maybeSingle();
+      .select("id, phone, full_name")
+      .in("phone", phoneVariants)
+      .limit(1);
 
-    if (existingRemote) {
+    if (isMissingPlayersTableError(selectError)) {
+      return {
+        success: false,
+        error:
+          "Supabase table 'public.players' is not created yet. Please run the players SQL in Supabase SQL Editor so accounts save across devices.",
+      };
+    }
+
+    if (selectError) {
+      return {
+        success: false,
+        error: `Unable to verify registration in Supabase: ${selectError.message}`,
+      };
+    }
+
+    if (existingRemote && existingRemote.length > 0) {
       return {
         success: false,
         alreadyExists: true,
@@ -333,11 +355,32 @@ export async function registerPlayer(
       city: player.city,
     });
 
-    if (insertError) {
-      console.info("Supabase players insert note (continuing with local profile):", insertError.message);
+    if (isMissingPlayersTableError(insertError)) {
+      return {
+        success: false,
+        error:
+          "Supabase table 'public.players' is not created yet. Please run the players SQL in Supabase SQL Editor.",
+      };
     }
-  } catch (err) {
-    console.info("Supabase players check fallback:", err);
+
+    if (insertError) {
+      if (insertError.code === "23505") {
+        return {
+          success: false,
+          alreadyExists: true,
+          error: "This mobile number is already registered. Please log in with your name and phone number.",
+        };
+      }
+      return {
+        success: false,
+        error: `Registration failed: ${insertError.message}`,
+      };
+    }
+  } catch (err: any) {
+    return {
+      success: false,
+      error: `Network error connecting to Supabase: ${err?.message || "Please try again."}`,
+    };
   }
 
   saveLocalRegisteredUser(player);
@@ -349,7 +392,7 @@ export async function loginPlayerWithNameAndPhone(
   fullName: string,
   phone: string
 ): Promise<{ success: boolean; player?: PlayerAccount; error?: string; notFound?: boolean }> {
-  const cleanName = fullName.trim();
+  const cleanName = normalizeName(fullName);
   const tenDigits = normalizePhoneDigits(phone);
 
   if (cleanName.length < 2) {
@@ -359,18 +402,24 @@ export async function loginPlayerWithNameAndPhone(
     return { success: false, error: "Please enter a valid 10-digit mobile number." };
   }
 
-  const formattedPhone = formatIndianPhone(tenDigits);
+  const phoneVariants = getPhoneVariants(tenDigits);
+  let tableMissing = false;
 
-  // 1. Check Supabase `players` table first
+  // 1. Check Supabase `players` table first (works across all windows & devices)
   try {
     const { data: remotePlayers, error } = await supabase
       .from("players")
       .select("*")
-      .eq("phone", formattedPhone);
+      .in("phone", phoneVariants);
 
-    if (!error && remotePlayers && remotePlayers.length > 0) {
-      const record = remotePlayers[0];
-      if (record.full_name.trim().toLowerCase() !== cleanName.toLowerCase()) {
+    if (isMissingPlayersTableError(error)) {
+      tableMissing = true;
+    } else if (!error && remotePlayers && remotePlayers.length > 0) {
+      const exactMatch = remotePlayers.find(
+        (record: any) => normalizeName(record.full_name || "").toLowerCase() === cleanName.toLowerCase()
+      );
+
+      if (!exactMatch) {
         return {
           success: false,
           error: "The name does not match the registered account for this phone number.",
@@ -378,11 +427,11 @@ export async function loginPlayerWithNameAndPhone(
       }
 
       const player: PlayerAccount = {
-        fullName: record.full_name,
-        phone: record.phone,
-        email: record.email || "",
-        favoriteSport: record.favorite_sport || "Football",
-        city: record.city || "Mangaluru, Karnataka",
+        fullName: exactMatch.full_name,
+        phone: exactMatch.phone,
+        email: exactMatch.email || "",
+        favoriteSport: exactMatch.favorite_sport || "Football",
+        city: exactMatch.city || "Mangaluru, Karnataka",
       };
       saveLocalRegisteredUser(player);
       persistActiveSession(player);
@@ -392,19 +441,43 @@ export async function loginPlayerWithNameAndPhone(
     console.info("Supabase login fallback to local registry:", err);
   }
 
-  // 2. Check local registered users (plus previously active user if any)
+  // 2. Fallback check in localStorage registered users (and sync to Supabase if table exists)
   const localUsers = getLocalRegisteredUsers();
   const matchedByPhone = localUsers.find((u) => normalizePhoneDigits(u.phone) === tenDigits);
 
   if (matchedByPhone) {
-    if (matchedByPhone.fullName.trim().toLowerCase() !== cleanName.toLowerCase()) {
+    if (normalizeName(matchedByPhone.fullName).toLowerCase() !== cleanName.toLowerCase()) {
       return {
         success: false,
         error: "The name does not match the registered account for this phone number.",
       };
     }
+
+    if (!tableMissing) {
+      try {
+        await supabase.from("players").upsert(
+          {
+            full_name: matchedByPhone.fullName,
+            phone: formatIndianPhone(tenDigits),
+            email: matchedByPhone.email,
+            favorite_sport: matchedByPhone.favoriteSport,
+            city: matchedByPhone.city,
+          },
+          { onConflict: "phone" }
+        );
+      } catch {}
+    }
+
     persistActiveSession(matchedByPhone);
     return { success: true, player: matchedByPhone };
+  }
+
+  if (tableMissing) {
+    return {
+      success: false,
+      error:
+        "Supabase table 'public.players' is not created yet. Please run the players SQL in Supabase SQL Editor, then Sign Up.",
+    };
   }
 
   return {
@@ -412,4 +485,27 @@ export async function loginPlayerWithNameAndPhone(
     notFound: true,
     error: "No account found with this name and phone number. New to SportSpace? Please Sign Up first.",
   };
+}
+
+export async function updatePlayerProfileInDb(
+  previousPhone: string,
+  updates: { fullName: string; phone: string; email: string }
+): Promise<void> {
+  const prevTenDigits = normalizePhoneDigits(previousPhone);
+  const newFormattedPhone = formatIndianPhone(updates.phone);
+  const cleanName = normalizeName(updates.fullName);
+
+  try {
+    await supabase
+      .from("players")
+      .update({
+        full_name: cleanName,
+        phone: newFormattedPhone,
+        email: updates.email.trim(),
+        updated_at: new Date().toISOString(),
+      })
+      .in("phone", getPhoneVariants(prevTenDigits));
+  } catch (err) {
+    console.info("Profile DB sync note:", err);
+  }
 }

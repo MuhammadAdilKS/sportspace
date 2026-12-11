@@ -281,11 +281,14 @@ export default function LoginSignUpScreen() {
                                         <input
                                             type="tel"
                                             required
-                                            maxLength={10}
+                                            maxLength={15}
                                             inputMode="numeric"
                                             placeholder="98765 43210"
                                             value={signupPhone}
-                                            onChange={(e) => setSignupPhone(e.target.value.replace(/\D/g, ""))}
+                                            onChange={(e) => {
+                                                const digits = e.target.value.replace(/\D/g, "");
+                                                setSignupPhone(digits.length > 10 ? digits.slice(-10) : digits);
+                                            }}
                                             className="flex-1 bg-transparent font-body-lg text-body-lg text-on-surface placeholder:text-outline focus:outline-none tracking-wide"
                                         />
                                         <span className="material-symbols-outlined text-outline text-[20px]">
@@ -425,11 +428,14 @@ export default function LoginSignUpScreen() {
                                         <input
                                             type="tel"
                                             required
-                                            maxLength={10}
+                                            maxLength={15}
                                             inputMode="numeric"
                                             placeholder="98765 43210"
                                             value={loginPhone}
-                                            onChange={(e) => setLoginPhone(e.target.value.replace(/\D/g, ""))}
+                                            onChange={(e) => {
+                                                const digits = e.target.value.replace(/\D/g, "");
+                                                setLoginPhone(digits.length > 10 ? digits.slice(-10) : digits);
+                                            }}
                                             className="flex-1 bg-transparent font-body-lg text-body-lg text-on-surface placeholder:text-outline focus:outline-none tracking-wide"
                                         />
                                         <span className="material-symbols-outlined text-outline text-[20px]">
