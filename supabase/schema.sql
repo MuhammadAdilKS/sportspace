@@ -197,12 +197,15 @@ CREATE TABLE IF NOT EXISTS public.players (
 
 ALTER TABLE public.players ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Players can be read for login verification" ON public.players;
 CREATE POLICY "Players can be read for login verification"
   ON public.players FOR SELECT USING (true);
 
+DROP POLICY IF EXISTS "Anyone can register as a new player" ON public.players;
 CREATE POLICY "Anyone can register as a new player"
   ON public.players FOR INSERT WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Players can update their own record" ON public.players;
 CREATE POLICY "Players can update their own record"
   ON public.players FOR UPDATE USING (true);
 
