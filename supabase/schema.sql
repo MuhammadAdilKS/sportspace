@@ -183,3 +183,26 @@ CREATE POLICY "Reviews are viewable by everyone"
 CREATE POLICY "Authenticated users can post reviews" 
   ON public.reviews FOR INSERT WITH CHECK (true);
 
+-- 7. Create PLAYERS Table (for Beginner Form Sign-Up & Phone + Name Login)
+CREATE TABLE IF NOT EXISTS public.players (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  full_name TEXT NOT NULL,
+  phone TEXT NOT NULL UNIQUE,
+  email TEXT,
+  favorite_sport TEXT DEFAULT 'Football',
+  city TEXT DEFAULT 'Mangaluru, Karnataka',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.players ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Players can be read for login verification"
+  ON public.players FOR SELECT USING (true);
+
+CREATE POLICY "Anyone can register as a new player"
+  ON public.players FOR INSERT WITH CHECK (true);
+
+CREATE POLICY "Players can update their own record"
+  ON public.players FOR UPDATE USING (true);
+

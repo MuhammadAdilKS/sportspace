@@ -222,3 +222,194 @@ export async function cancelBookingInDb(bookingId: string): Promise<boolean> {
     return false;
   }
 }
+
+// ============================================================================
+// Player Registration (Beginner Form) & Phone + Name Login
+// ============================================================================
+
+export interface PlayerAccount {
+  fullName: string;
+  phone: string;
+  email: string;
+  favoriteSport: string;
+  city: string;
+}
+
+const REGISTERED_USERS_KEY = "sportspace_registered_users";
+
+export function normalizePhoneDigits(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+export function formatIndianPhone(phone: string): string {
+  const tenDigits = normalizePhoneDigits(phone);
+  if (tenDigits.length !== 10) return phone.trim();
+  return `+91 ${tenDigits.slice(0, 5)} ${tenDigits.slice(5)}`;
+}
+
+function getLocalRegisteredUsers(): PlayerAccount[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(REGISTERED_USERS_KEY);
+    return raw ? (JSON.parse(raw) as PlayerAccount[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalRegisteredUser(player: PlayerAccount) {
+  if (typeof window === "undefined") return;
+  const existing = getLocalRegisteredUsers();
+  const norm = normalizePhoneDigits(player.phone);
+  const filtered = existing.filter((u) => normalizePhoneDigits(u.phone) !== norm);
+  localStorage.setItem(REGISTERED_USERS_KEY, JSON.stringify([player, ...filtered]));
+}
+
+export function persistActiveSession(player: PlayerAccount) {
+  if (typeof window === "undefined") return;
+  localStorage.setItem("sportspace_auth_status", "authenticated");
+  localStorage.setItem("sportspace_user_name", player.fullName);
+  localStorage.setItem("sportspace_user_phone", player.phone);
+  localStorage.setItem("sportspace_user_email", player.email || "player@sportspace.com");
+  localStorage.setItem("sportspace_user_sport", player.favoriteSport || "Football");
+  localStorage.setItem("sportspace_user_city", player.city || "Mangaluru, Karnataka");
+}
+
+export async function registerPlayer(
+  input: PlayerAccount
+): Promise<{ success: boolean; player?: PlayerAccount; error?: string; alreadyExists?: boolean }> {
+  const cleanName = input.fullName.trim();
+  const tenDigits = normalizePhoneDigits(input.phone);
+
+  if (cleanName.length < 2) {
+    return { success: false, error: "Please enter your full name (at least 2 characters)." };
+  }
+  if (tenDigits.length !== 10) {
+    return { success: false, error: "Please enter a valid 10-digit mobile number." };
+  }
+
+  const formattedPhone = formatIndianPhone(tenDigits);
+  const player: PlayerAccount = {
+    fullName: cleanName,
+    phone: formattedPhone,
+    email: input.email.trim() || `${cleanName.toLowerCase().replace(/\s+/g, ".")}@sportspace.com`,
+    favoriteSport: input.favoriteSport || "Football",
+    city: input.city.trim() || "Mangaluru, Karnataka",
+  };
+
+  // Check if phone already exists in local storage
+  const localUsers = getLocalRegisteredUsers();
+  const localMatch = localUsers.find((u) => normalizePhoneDigits(u.phone) === tenDigits);
+  if (localMatch) {
+    return {
+      success: false,
+      alreadyExists: true,
+      error: "This mobile number is already registered. Please log in with your name and phone number.",
+    };
+  }
+
+  // Try checking & inserting in Supabase `players` table (gracefully skip if table isn't created yet)
+  try {
+    const { data: existingRemote } = await supabase
+      .from("players")
+      .select("id, phone")
+      .eq("phone", formattedPhone)
+      .maybeSingle();
+
+    if (existingRemote) {
+      return {
+        success: false,
+        alreadyExists: true,
+        error: "This mobile number is already registered. Please log in with your name and phone number.",
+      };
+    }
+
+    const { error: insertError } = await supabase.from("players").insert({
+      full_name: player.fullName,
+      phone: player.phone,
+      email: player.email,
+      favorite_sport: player.favoriteSport,
+      city: player.city,
+    });
+
+    if (insertError) {
+      console.info("Supabase players insert note (continuing with local profile):", insertError.message);
+    }
+  } catch (err) {
+    console.info("Supabase players check fallback:", err);
+  }
+
+  saveLocalRegisteredUser(player);
+  persistActiveSession(player);
+  return { success: true, player };
+}
+
+export async function loginPlayerWithNameAndPhone(
+  fullName: string,
+  phone: string
+): Promise<{ success: boolean; player?: PlayerAccount; error?: string; notFound?: boolean }> {
+  const cleanName = fullName.trim();
+  const tenDigits = normalizePhoneDigits(phone);
+
+  if (cleanName.length < 2) {
+    return { success: false, error: "Please enter your registered name." };
+  }
+  if (tenDigits.length !== 10) {
+    return { success: false, error: "Please enter a valid 10-digit mobile number." };
+  }
+
+  const formattedPhone = formatIndianPhone(tenDigits);
+
+  // 1. Check Supabase `players` table first
+  try {
+    const { data: remotePlayers, error } = await supabase
+      .from("players")
+      .select("*")
+      .eq("phone", formattedPhone);
+
+    if (!error && remotePlayers && remotePlayers.length > 0) {
+      const record = remotePlayers[0];
+      if (record.full_name.trim().toLowerCase() !== cleanName.toLowerCase()) {
+        return {
+          success: false,
+          error: "The name does not match the registered account for this phone number.",
+        };
+      }
+
+      const player: PlayerAccount = {
+        fullName: record.full_name,
+        phone: record.phone,
+        email: record.email || "",
+        favoriteSport: record.favorite_sport || "Football",
+        city: record.city || "Mangaluru, Karnataka",
+      };
+      saveLocalRegisteredUser(player);
+      persistActiveSession(player);
+      return { success: true, player };
+    }
+  } catch (err) {
+    console.info("Supabase login fallback to local registry:", err);
+  }
+
+  // 2. Check local registered users (plus previously active user if any)
+  const localUsers = getLocalRegisteredUsers();
+  const matchedByPhone = localUsers.find((u) => normalizePhoneDigits(u.phone) === tenDigits);
+
+  if (matchedByPhone) {
+    if (matchedByPhone.fullName.trim().toLowerCase() !== cleanName.toLowerCase()) {
+      return {
+        success: false,
+        error: "The name does not match the registered account for this phone number.",
+      };
+    }
+    persistActiveSession(matchedByPhone);
+    return { success: true, player: matchedByPhone };
+  }
+
+  return {
+    success: false,
+    notFound: true,
+    error: "No account found with this name and phone number. New to SportSpace? Please Sign Up first.",
+  };
+}

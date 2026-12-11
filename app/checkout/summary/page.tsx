@@ -14,12 +14,15 @@ export default function BookingSummaryScreen() {
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const savedPhone = localStorage.getItem("sportspace_user_phone");
-      const savedName = localStorage.getItem("sportspace_user_name");
-      const savedEmail = localStorage.getItem("sportspace_user_email");
-      if (savedPhone) setPhone(savedPhone);
-      if (savedName && !savedName.toLowerCase().includes("adil")) setName(savedName);
-      if (savedEmail && !savedEmail.toLowerCase().includes("adil")) setEmail(savedEmail);
+      const authStatus = localStorage.getItem("sportspace_auth_status");
+      if (authStatus === "authenticated") {
+        const savedPhone = localStorage.getItem("sportspace_user_phone");
+        const savedName = localStorage.getItem("sportspace_user_name");
+        const savedEmail = localStorage.getItem("sportspace_user_email");
+        if (savedPhone) setPhone(savedPhone);
+        if (savedName) setName(savedName);
+        if (savedEmail) setEmail(savedEmail);
+      }
     }
   }, []);
 

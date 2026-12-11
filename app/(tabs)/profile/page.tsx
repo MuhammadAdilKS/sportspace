@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { USER_AVATAR } from "@/lib/mockData";
-import { supabase } from "@/lib/supabase";
+import { formatIndianPhone, normalizePhoneDigits, PlayerAccount } from "@/lib/supabase";
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -15,45 +15,47 @@ export default function ProfilePage() {
   const [userEmail, setUserEmail] = useState("guest@sportspace.com");
 
   useEffect(() => {
-    // 1. Check local storage
     if (typeof window !== "undefined") {
-      const savedPhone = localStorage.getItem("sportspace_user_phone");
-      const savedName = localStorage.getItem("sportspace_user_name");
-      const savedEmail = localStorage.getItem("sportspace_user_email");
-      if (savedPhone) setUserPhone(savedPhone);
-      if (savedName && !savedName.toLowerCase().includes("adil")) setUserName(savedName);
-      if (savedEmail && !savedEmail.toLowerCase().includes("adil")) setUserEmail(savedEmail);
-    }
-
-    // 2. Check Supabase auth session
-    supabase.auth.getUser().then(({ data }) => {
-      if (data?.user) {
-        if (data.user.email) setUserEmail(data.user.email);
-        if (data.user.phone) setUserPhone(data.user.phone);
-        if (data.user.user_metadata?.full_name) {
-          setUserName(data.user.user_metadata.full_name);
-        }
+      const authStatus = localStorage.getItem("sportspace_auth_status");
+      if (authStatus === "authenticated") {
+        const savedPhone = localStorage.getItem("sportspace_user_phone");
+        const savedName = localStorage.getItem("sportspace_user_name");
+        const savedEmail = localStorage.getItem("sportspace_user_email");
+        if (savedPhone) setUserPhone(savedPhone);
+        if (savedName) setUserName(savedName);
+        if (savedEmail) setUserEmail(savedEmail);
       }
-    });
+    }
   }, []);
 
   const handleSaveProfile = () => {
     setIsEditing(false);
     if (typeof window !== "undefined") {
-      localStorage.setItem("sportspace_user_name", userName);
-      localStorage.setItem("sportspace_user_phone", userPhone);
-      localStorage.setItem("sportspace_user_email", userEmail);
+      const formattedPhone = formatIndianPhone(userPhone);
+      setUserPhone(formattedPhone);
+      localStorage.setItem("sportspace_user_name", userName.trim());
+      localStorage.setItem("sportspace_user_phone", formattedPhone);
+      localStorage.setItem("sportspace_user_email", userEmail.trim());
+
+      try {
+        const raw = localStorage.getItem("sportspace_registered_users");
+        const list: PlayerAccount[] = raw ? JSON.parse(raw) : [];
+        const norm = normalizePhoneDigits(formattedPhone);
+        const updated = list.map((u) =>
+          normalizePhoneDigits(u.phone) === norm
+            ? { ...u, fullName: userName.trim(), phone: formattedPhone, email: userEmail.trim() }
+            : u
+        );
+        localStorage.setItem("sportspace_registered_users", JSON.stringify(updated));
+      } catch {}
     }
   };
 
   const handleLogout = async () => {
     if (confirm("Are you sure you want to log out of SportSpace?")) {
-      try {
-        await supabase.auth.signOut();
-        if (typeof window !== "undefined") {
-          localStorage.removeItem("sportspace_auth_status");
-        }
-      } catch {}
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("sportspace_auth_status");
+      }
       router.push("/login");
     }
   };

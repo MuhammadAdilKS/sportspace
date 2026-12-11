@@ -9,8 +9,9 @@ export default function HomeDashboard() {
     useEffect(() => {
         if (typeof window !== "undefined") {
             const saved = localStorage.getItem("sportspace_user_name");
-            if (saved && !saved.toLowerCase().includes("adil")) {
-                setUserName(saved);
+            const authStatus = localStorage.getItem("sportspace_auth_status");
+            if (saved && authStatus === "authenticated") {
+                setUserName(saved.split(" ")[0]);
             }
         }
     }, []);
